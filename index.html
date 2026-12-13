@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b0b0d">
+<title>LightMeter – מד אור וטמפרטורת צבע</title>
+<style>
+:root{--bg:#0b0b0d;--card:#17171b;--line:#2a2a31;--tx:#f2f2f5;--mut:#8b8b96;--ac:#ffb020}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px system-ui,-apple-system,"Segoe UI",Arial,sans-serif;padding-bottom:70px}
+.ltr{direction:ltr;unicode-bidi:isolate;display:inline-block}
+header{padding:12px 16px;font-weight:700;border-bottom:1px solid var(--line)}
+nav{position:fixed;bottom:0;inset-inline:0;display:flex;background:#101013;border-top:1px solid var(--line)}
+nav button{flex:1;padding:14px 4px;background:none;border:0;color:var(--mut);font-size:15px}
+nav button.on{color:var(--ac);font-weight:700}
+section{display:none;padding:12px}section.on{display:block}
+.cam{position:relative;border-radius:14px;overflow:hidden;background:#000;aspect-ratio:4/3}
+video{width:100%;height:100%;object-fit:cover}
+.box{position:absolute;left:50%;top:50%;width:22%;aspect-ratio:1;transform:translate(-50%,-50%);border:2px solid #fff;box-shadow:0 0 0 1px #000}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px}
+.card small{color:var(--mut);display:block}
+.big{font-size:30px;font-weight:700;margin-top:2px}
+.sw{height:26px;border-radius:6px;margin-top:8px;border:1px solid var(--line)}
+canvas#hist{width:100%;height:80px;background:var(--card);border-radius:12px;border:1px solid var(--line)}
+button.act{background:var(--ac);color:#000;border:0;border-radius:10px;padding:12px 16px;font-weight:700;font-size:16px}
+button.sec{background:var(--card);color:var(--tx);border:1px solid var(--line);border-radius:10px;padding:10px 14px;font-size:15px}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+label{display:block;margin:10px 0 4px;color:var(--mut);font-size:14px}
+input,select{width:100%;background:var(--card);border:1px solid var(--line);color:var(--tx);border-radius:8px;padding:10px;font-size:16px}
+.warn{background:#3a2a05;border:1px solid #6b4d0a;color:#ffd98a;border-radius:10px;padding:10px;font-size:14px;margin:10px 0}
+.item{border-bottom:1px solid var(--line);padding:10px 0;display:flex;gap:10px;align-items:center}
+.item .sw{width:34px;height:34px;margin:0;flex:none}
+.item .t{flex:1;font-size:14px}.item .t b{font-size:16px}
+</style>
+</head>
+<body>
+<header>LightMeter · מד אור וטמפרטורת צבע</header>
+
+<section id="meter" class="on">
+  <div class="cam"><video id="v" playsinline muted autoplay></video><div class="box"></div></div>
+  <div id="wbwarn" class="warn" hidden></div>
+  <div class="grid">
+    <div class="card"><small>טמפרטורת צבע</small><div class="big"><span class="ltr" id="cct">—</span></div><div class="sw" id="sw"></div></div>
+    <div class="card"><small>Tint (ירוק / מג'נטה)</small><div class="big"><span class="ltr" id="tint">—</span></div><small id="tintTxt"></small></div>
+    <div class="card"><small>בהירות יחסית</small><div class="big"><span class="ltr" id="ev">—</span></div><small>סטופים ביחס לנקודת הייחוס</small></div>
+    <div class="card"><small>Lux <span class="ltr">(חיישן)</span></small><div class="big"><span class="ltr" id="lux">—</span></div><small id="luxNote"></small></div>
+  </div>
+  <canvas id="hist" width="300" height="80"></canvas>
+  <div class="card" style="margin-top:10px"><small>נתוני מצלמה</small><span class="ltr" id="cam">—</span></div>
+  <div class="row">
+    <button class="act" id="save">שמור מדידה</button>
+    <button class="sec" id="ref">קבע נקודת ייחוס (0 EV)</button>
+    <button class="sec" id="flip">החלף מצלמה</button>
+    <button class="sec" id="freeze">הקפא</button>
+  </div>
+</section>
+
+<section id="nd">
+  <div class="card">
+    <label>זמן חשיפה בסיסי (בשניות, למשל 1/50 או 0.02)</label><input id="ndShutter" value="1/50">
+    <label>פילטר ND</label>
+    <select id="ndType"></select>
+    <label>או סטופים ידנית</label><input id="ndStops" type="number" step="0.1" placeholder="למשל 3">
+    <div class="big" style="margin-top:14px">חשיפה מתוקנת: <span class="ltr" id="ndOut">—</span></div>
+    <small style="color:var(--mut)">ללא שינוי ב-ISO ובצמצם. הפילטר מאריך את זמן החשיפה.</small>
+  </div>
+  <div class="card" style="margin-top:10px">
+    <label>Lux → EV100</label><input id="luxIn" type="number" placeholder="הכנס Lux">
+    <div class="big"><span class="ltr" id="luxOut">—</span></div>
+    <small style="color:var(--mut)">EV100 = log₂(Lux / 2.5)</small>
+  </div>
+</section>
+
+<section id="log">
+  <div class="row"><button class="sec" id="csv">ייצוא CSV</button><button class="sec" id="clear">מחק הכל</button></div>
+  <div id="list"></div>
+</section>
+
+<nav>
+  <button data-t="meter" class="on">מד</button>
+  <button data-t="nd">מחשבון ND</button>
+  <button data-t="log">מדידות</button>
+</nav>
+
+<script>
+const $=id=>document.getElementById(id);
+const S={track:null,facing:'environment',frozen:false,refLum:null,last:null,lux:null,manualWB:false};
+
+// ---------- tabs ----------
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('nav button,section').forEach(e=>e.classList.remove('on'));
+  b.classList.add('on');$(b.dataset.t).classList.add('on');
+  if(b.dataset.t==='log')renderLog();
+});
+
+// ---------- color math ----------
+const lin=c=>{c/=255;return c<=0.04045?c/12.92:Math.pow((c+0.055)/1.055,2.4)};
+function rgbToCCT(r,g,b){
+  const R=lin(r),G=lin(g),B=lin(b);
+  const X=0.4124*R+0.3576*G+0.1805*B,Y=0.2126*R+0.7152*G+0.0722*B,Z=0.0193*R+0.1192*G+0.9505*B;
+  const s=X+Y+Z;if(s<=0)return null;
+  const x=X/s,y=Y/s,n=(x-0.3320)/(0.1858-y);
+  return {cct:Math.round(449*n**3+3525*n**2+6823.3*n+5520.33),Y};
+}
+function kelvinToRGB(k){ // Tanner Helland approximation, for the swatch only
+  k/=100;let r,g,b;
+  r=k<=66?255:329.7*Math.pow(k-60,-0.1332);
+  g=k<=66?99.47*Math.log(k)-161.12:288.12*Math.pow(k-60,-0.0755);
+  b=k>=66?255:k<=19?0:138.52*Math.log(k-10)-305.04;
+  const c=v=>Math.max(0,Math.min(255,Math.round(v)));return `rgb(${c(r)},${c(g)},${c(b)})`;
+}
+
+// ---------- camera ----------
+async function start(){
+  if(S.track)S.track.stop();
+  try{
+    const st=await navigator.mediaDevices.getUserMedia({video:{facingMode:S.facing,width:{ideal:1280}},audio:false});
+    $('v').srcObject=st;S.track=st.getVideoTracks()[0];
+    await tryLockWB();
+  }catch(e){warn('אין גישה למצלמה: '+e.message)}
+}
+async function tryLockWB(){
+  const caps=S.track.getCapabilities?S.track.getCapabilities():{};
+  S.manualWB=false;
+  if(caps.whiteBalanceMode&&caps.whiteBalanceMode.includes('manual')&&caps.colorTemperature){
+    try{await S.track.applyConstraints({advanced:[{whiteBalanceMode:'manual',colorTemperature:5000}]});S.manualWB=true}catch(e){}
+  }
+  if(S.manualWB)warn('איזון לבן ננעל על 5000K כדי שהמדידה תהיה אמינה.',true);
+  else warn('הדפדפן לא מאפשר לנעול איזון לבן, והמצלמה מתקנת אוטומטית את הצבע. לכן טמפרטורת הצבע היא הערכה גסה בלבד. לתוצאה טובה יותר כוון את המסגרת הלבנה אל כרטיס אפור/לבן.');
+}
+function warn(t,ok){const w=$('wbwarn');w.textContent=t;w.hidden=false;if(ok){setTimeout(()=>w.hidden=true,4000)}}
+$('flip').onclick=()=>{S.facing=S.facing==='environment'?'user':'environment';start()};
+$('freeze').onclick=e=>{S.frozen=!S.frozen;e.target.textContent=S.frozen?'המשך':'הקפא'};
+$('ref').onclick=()=>{if(S.last)S.refLum=S.last.Y};
+
+// ---------- ambient light sensor (where supported) ----------
+try{
+  if('AmbientLightSensor' in window){
+    const als=new AmbientLightSensor({frequency:5});
+    als.onreading=()=>{S.lux=als.illuminance};als.start();
+  }else $('luxNote').textContent='חיישן אור לא זמין בדפדפן הזה';
+}catch(e){$('luxNote').textContent='אין הרשאה לחיישן אור'}
+
+// ---------- sampling ----------
+const cv=document.createElement('canvas'),cx=cv.getContext('2d',{willReadFrequently:true});
+function tick(){
+  requestAnimationFrame(tick);
+  const v=$('v');if(S.frozen||!v.videoWidth)return;
+  const W=64,H=48;cv.width=W;cv.height=H;cx.drawImage(v,0,0,W,H);
+  const d=cx.getImageData(0,0,W,H).data;
+  // histogram over whole frame
+  const h=new Array(64).fill(0);
+  for(let i=0;i<d.length;i+=4){const l=0.2126*d[i]+0.7152*d[i+1]+0.0722*d[i+2];h[Math.min(63,l>>2)]++}
+  drawHist(h);
+  // center box (22% of frame)
+  const bw=Math.round(W*0.22),bh=Math.round(H*0.22*(W/H)*(H/W)),x0=(W-bw>>1),y0=(H-bh>>1);
+  let r=0,g=0,b=0,n=0;
+  for(let y=y0;y<y0+bh;y++)for(let x=x0;x<x0+bw;x++){const i=(y*W+x)*4;r+=d[i];g+=d[i+1];b+=d[i+2];n++}
+  r/=n;g/=n;b/=n;
+  const res=rgbToCCT(r,g,b);if(!res)return;
+  S.last={...res,r,g,b};
+  $('cct').textContent=res.cct>1000&&res.cct<20000?res.cct+'K':'—';
+  $('sw').style.background=`rgb(${r|0},${g|0},${b|0})`;
+  const mean=(r+b)/2,tint=Math.max(-99,Math.min(99,mean>0?(g-mean)/mean*100:0));
+  $('tint').textContent=(tint>0?'+':'')+tint.toFixed(0);
+  $('tintTxt').textContent=Math.abs(tint)<3?'ניטרלי':tint>0?'נוטה לירוק':'נוטה למג\'נטה';
+  const ref=S.refLum??0.18;
+  $('ev').textContent=((Math.log2(Math.max(res.Y,1e-4)/ref)>=0?'+':'')+Math.log2(Math.max(res.Y,1e-4)/ref).toFixed(1));
+  $('lux').textContent=S.lux!=null?Math.round(S.lux):'—';
+  const s=S.track&&S.track.getSettings?S.track.getSettings():{};
+  $('cam').textContent=[s.width&&`${s.width}×${s.height}`,s.iso&&`ISO ${s.iso}`,s.exposureTime&&`exp ${s.exposureTime}`,s.colorTemperature&&`WB ${s.colorTemperature}K`].filter(Boolean).join(' · ')||'לא זמין';
+}
+function drawHist(h){
+  const c=$('hist'),g=c.getContext('2d'),w=c.width,ht=c.height,m=Math.max(...h)||1;
+  g.clearRect(0,0,w,ht);g.fillStyle='#ffb020';
+  h.forEach((v,i)=>{const bh=v/m*ht;g.fillRect(i*w/64,ht-bh,w/64-1,bh)});
+}
+
+// ---------- log ----------
+const KEY='lightmeter.log';
+const load=()=>JSON.parse(localStorage.getItem(KEY)||'[]');
+const store=a=>localStorage.setItem(KEY,JSON.stringify(a));
+$('save').onclick=()=>{
+  if(!S.last)return;
+  const rec={t:new Date().toISOString(),cct:S.last.cct,ev:$('ev').textContent,lux:S.lux,tint:$('tint').textContent,rgb:[S.last.r|0,S.last.g|0,S.last.b|0],loc:null};
+  const done=()=>{const a=load();a.unshift(rec);store(a);$('save').textContent='נשמר ✓';setTimeout(()=>$('save').textContent='שמור מדידה',1200)};
+  if(navigator.geolocation)navigator.geolocation.getCurrentPosition(p=>{rec.loc=[+p.coords.latitude.toFixed(5),+p.coords.longitude.toFixed(5)];done()},done,{timeout:3000});else done();
+};
+function renderLog(){
+  const a=load();
+  $('list').innerHTML=a.length?a.map(r=>`<div class="item"><div class="sw" style="background:rgb(${r.rgb})"></div><div class="t"><b class="ltr">${r.cct}K</b> · <span class="ltr">${r.ev} EV</span>${r.lux!=null?' · <span class="ltr">'+Math.round(r.lux)+' lx</span>':''}<br>${new Date(r.t).toLocaleString('he-IL')}${r.loc?' · <span class="ltr">'+r.loc.join(', ')+'</span>':''}</div></div>`).join(''):'<p style="color:var(--mut)">אין מדידות שמורות</p>';
+}
+$('clear').onclick=()=>{if(confirm('למחוק את כל המדידות?')){store([]);renderLog()}};
+$('csv').onclick=()=>{
+  const rows=[['time','cct_K','ev','lux','tint','r','g','b','lat','lon'],...load().map(r=>[r.t,r.cct,r.ev,r.lux??'',r.tint,...r.rgb,...(r.loc||['',''])])];
+  const url=URL.createObjectURL(new Blob([rows.map(r=>r.join(',')).join('\n')],{type:'text/csv'}));
+  const a=document.createElement('a');a.href=url;a.download='readings.csv';a.click();
+};
+
+// ---------- ND calculator ----------
+const NDS=[['ND2 (1 סטופ)',1],['ND4 (2)',2],['ND8 (3)',3],['ND16 (4)',4],['ND32 (5)',5],['ND64 (6)',6],['ND128 (7)',7],['ND256 (8)',8],['ND1000 (≈10)',Math.log2(1000)],['ND4000 (≈12)',Math.log2(4000)]];
+$('ndType').innerHTML='<option value="">—</option>'+NDS.map(([n,s])=>`<option value="${s}">${n}</option>`).join('');
+function parseT(s){s=s.trim();if(s.includes('/')){const[a,b]=s.split('/');return a/b}return parseFloat(s)}
+function fmt(t){return t>=1?(t>=60?Math.floor(t/60)+'m '+Math.round(t%60)+'s':t.toFixed(1)+'s'):'1/'+Math.round(1/t)}
+function calcND(){
+  const base=parseT($('ndShutter').value),st=parseFloat($('ndStops').value)||parseFloat($('ndType').value)||0;
+  $('ndOut').textContent=isFinite(base)&&base>0?fmt(base*2**st):'—';
+}
+['ndShutter','ndType','ndStops'].forEach(i=>$(i).oninput=calcND);calcND();
+$('luxIn').oninput=e=>{const l=parseFloat(e.target.value);$('luxOut').textContent=l>0?'EV100 = '+Math.log2(l/2.5).toFixed(1):'—'};
+
+if('serviceWorker' in navigator&&location.protocol.startsWith('http')){}
+start();tick();
+</script>
+</body>
+</html>
